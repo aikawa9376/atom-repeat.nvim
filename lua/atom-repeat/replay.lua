@@ -2,6 +2,7 @@ local capture = require("atom-repeat.capture")
 
 local dot = require("atom-repeat.dot")
 local input = require("atom-repeat.input")
+local store = require("atom-repeat.store")
 
 local M = {}
 local running = false
@@ -20,13 +21,38 @@ function M.validate(entries)
   return true
 end
 
+local function feed_macro(keys, mode, register)
+  local original = vim.fn.reg_executing
+  local function reg_executing()
+    local native = original()
+    return native == "" and register or native
+  end
+  -- Lua mappings such as flash.nvim check reg_executing() to decide
+  -- whether to consume interactive input. Keep the stored macro bytes
+  -- independent of Neovim's register contents and native @@ state.
+  vim.fn.reg_executing = reg_executing
+  local ok, message = pcall(vim.api.nvim_feedkeys, keys, mode, false)
+  register = nil
+  if vim.fn.reg_executing == reg_executing then
+    vim.fn.reg_executing = original
+  end
+  if not ok then
+    error(message, 0)
+  end
+end
+
 local function feed(entry)
   vim.v.errmsg = ""
   -- Bounded execution resolves a pending mapping prefix at the end of
   -- typeahead, even when a mapping such as Hydra disables 'timeout'.
   local mode = entry.replay_kind == "keys" and "nx" or "mx"
   dot.playback(entry.recorded_dots)
-  vim.api.nvim_feedkeys(entry.replay_value, mode, false)
+  local register = store.macro_register(entry)
+  if register then
+    feed_macro(entry.replay_value, mode, register)
+  else
+    vim.api.nvim_feedkeys(entry.replay_value, mode, false)
+  end
   if vim.v.errmsg ~= "" then
     return false, vim.v.errmsg
   end

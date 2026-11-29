@@ -227,6 +227,13 @@ test("saved recipes deduplicate, trim, and persist binary keys", function()
   named = replay_group("new")
   named.name = "keep"
   eq(named_id, recipes.add(context, named).id, "replacement should retain its name and identity")
+  local replay_context = { id = "macro\0main", project = "macro", branch = "main" }
+  local ordinary = replay_group("other")
+  ordinary.atoms[1].replay_kind = "lhs"
+  local ordinary_id = recipes.add(replay_context, ordinary).id
+  local recorded = vim.deepcopy(ordinary)
+  recorded.atoms[1].atom = { type = "macro", lhs = "other" }
+  truthy(ordinary_id ~= recipes.add(replay_context, recorded).id, "macro context distinguishes identical input")
   recipes.add(context, replay_group("other"))
   recipes.add(context, replay_group(binary, "binary"))
   eq(3, #recipes.get_bucket(context.id).recipes, "the unnamed limit should not evict a named recording")
@@ -1132,6 +1139,33 @@ test("named recording keeps prompt keys and removes the typed stop command", fun
   wait_for(function() return vim.api.nvim_win_get_cursor(0)[1] == 3 end)
   eq({ "one!", "two!", "three" }, vim.api.nvim_buf_get_lines(buf, 0, -1, false))
   eq("add-bang", store.get_last_group(context.id).name)
+end)
+
+test("recorded playback preserves the macro context for Lua prompt mappings", function()
+  reset_history()
+  local buf = fresh_buffer({ "one}", "two}" })
+  local context = scope.resolve(buf)
+  local native_reg_executing = vim.fn.reg_executing
+  local executing = {}
+  vim.keymap.set("n", "<F7>", function()
+    local char = vim.fn.getcharstr()
+    local register = vim.fn.reg_executing()
+    executing[#executing + 1] = register
+    if register == "" and vim.fn.reg_recording() == "" then
+      vim.fn.getcharstr()
+    end
+    local target = vim.api.nvim_get_current_line():find(char, 1, true)
+    vim.api.nvim_win_set_cursor(0, { vim.api.nvim_win_get_cursor(0)[1], target - 1 })
+  end, { buffer = buf })
+
+  vim.api.nvim_input(":AtomRecordStart prompt<CR><F7>}i!<Esc>:AtomRecordEnd<CR>")
+  wait_for(function() return recipes.find(context.id, "prompt") ~= nil end)
+  eq("z", recipes.find(context.id, "prompt").atoms[1].atom.reg)
+  vim.api.nvim_input("j0:AtomReplay prompt<CR>")
+  wait_for(function() return vim.api.nvim_get_current_line() == "two!}" end)
+  eq({ "one!}", "two!}" }, vim.api.nvim_buf_get_lines(buf, 0, -1, false))
+  eq({ "", "z" }, executing, "the mapping should skip its extra prompt during playback")
+  eq(native_reg_executing, vim.fn.reg_executing, "the macro context should end with playback")
 end)
 
 test("recording can be stopped from a mapping and cancelled without replacing a recipe", function()

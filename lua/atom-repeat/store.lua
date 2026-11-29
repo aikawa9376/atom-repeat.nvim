@@ -66,6 +66,13 @@ local function replay_kind(atom, typed)
   return "unsupported", nil
 end
 
+function M.macro_register(entry)
+  local atom = entry.atom
+  if type(atom) == "table" and atom.type == "macro" then
+    return atom.reg or "z"
+  end
+end
+
 function M.ensure(context)
   local bucket = state.buckets[context.id]
   if not bucket then

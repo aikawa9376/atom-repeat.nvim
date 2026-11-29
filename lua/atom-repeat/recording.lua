@@ -81,8 +81,8 @@ end
 
 function M.on_leave(event)
   local dots = dot.finish_recording()
-  local contents = vim.v.event.regcontents
-  local managed = session and vim.v.event.regname == register and session or nil
+  local contents, regname = vim.v.event.regcontents, vim.v.event.regname
+  local managed = session and regname == register and session or nil
   if managed then
     session = nil
     managed.register_info = vim.fn.getreginfo(register)
@@ -119,7 +119,7 @@ function M.on_leave(event)
 
   local context = managed and managed.context or scope.resolve(event.buf)
   local entry = {
-    atom = { type = "macro", lhs = keys },
+    atom = { type = "macro", lhs = keys, reg = regname },
     context = context,
     replay_kind = "lhs",
     replay_value = keys,

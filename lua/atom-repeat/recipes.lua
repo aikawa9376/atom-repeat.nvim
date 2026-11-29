@@ -1,4 +1,5 @@
 local state = require("atom-repeat.state")
+local store = require("atom-repeat.store")
 
 local M = {}
 
@@ -191,6 +192,7 @@ local function same_recipe(left, right)
   for index, entry in ipairs(left.atoms) do
     local other = right.atoms[index]
     if entry.replay_kind ~= other.replay_kind or entry.replay_value ~= other.replay_value
+      or store.macro_register(entry) ~= store.macro_register(other)
       or not vim.deep_equal(entry.recorded_dots, other.recorded_dots) then
       return false
     end
